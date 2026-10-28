@@ -94,9 +94,11 @@ Creates a new payment link associated with your Commerce account.
 | `reference` | string | No | Optional reference code (max 255 chars) |
 | `start_date` | date | No | Optional date when the link becomes active |
 | `expiration_date` | date | No | Optional expiration date (must be after start_date) |
-| `approved_redirection_url` | string (URL) | No | Optional URL to redirect after successful payment |
-| `failed_redirection_url` | string (URL) | No | Optional URL to redirect after failed payment |
+| `approved_redirection_url` | string (URL) | No | Optional URL to redirect after a successful payment |
+| `failed_redirection_url` | string (URL) | No | Optional URL to redirect after a failed or cancelled payment |
 | `process_redirection_url` | string (URL) | No | Optional URL to redirect during payment processing |
+
+The checkout result page sends the shopper to `approved_redirection_url` after a successful payment, and to `failed_redirection_url` after a failed or cancelled payment. `GET /payment/{id}` does not return these URLs.
 
 **Example Request:**
 
@@ -217,7 +219,7 @@ Retrieves a paginated list of transactions (payments) for your Commerce account.
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `link_payment_id` | integer | Filter by payment link ID |
+| `link_payment_id` | string | Payment link ID. This is the UUID from `POST /payment`, not an integer. |
 | `page` | integer | Page number for pagination (default: 1) |
 
 **Success Response (200 OK):**
@@ -230,7 +232,7 @@ The list of transactions is in the top-level `data` array. Pagination info is in
   "data": [
     {
       "id": 1,
-      "link_payment_id": 5,
+      "link_payment_id": "550e8400-e29b-41d4-a716-446655440000",
       "commerce_id": 1,
       "amount": 10000,
       "status": "paid",
@@ -239,7 +241,7 @@ The list of transactions is in the top-level `data` array. Pagination info is in
       "paymentable_id": 123,
       "created_at": "2025-02-03T12:00:00.000000Z",
       "link_payment": {
-        "id": 5,
+        "id": "550e8400-e29b-41d4-a716-446655440000",
         "title": "Example link"
       }
     }
@@ -272,7 +274,7 @@ Retrieves detailed information about a specific transaction (payment) by transac
 
 #### Reverse a Transaction
 
-Initiates an asynchronous reversal (refund) for a completed transaction. This operation refunds the amount to the customer's original payment method. Use the **transaction ID** in the path—not the payment link ID.
+Starts a reversal (refund) for a completed transaction. This operation refunds the amount to the customer's original payment method. Use the **transaction ID** in the path—not the payment link ID. The refund can finish immediately or stay in progress.
 
 **Endpoint:** `POST https://arnipay.com.py/api/v1/transactions/{id}/reverse`
 
@@ -295,13 +297,19 @@ Initiates an asynchronous reversal (refund) for a completed transaction. This op
 
 **Success Response (200 OK):**
 
+`data` is the transaction. `status` is `refunded` or `auto_refunded` when the refund has finished, and `pending_refund` while it is still in progress. Sandbox refunds finish immediately. A finished refund also sends `payment.refunded` (not `payment.completed`).
+
 ```json
 {
   "status": "success",
   "message": "Reversal process initiated",
   "data": {
-    "id": 1,
-    "status": "processing_refund"
+    "id": 28,
+    "link_payment_id": "550e8400-e29b-41d4-a716-446655440000",
+    "amount": 150000,
+    "status": "refunded",
+    "payment_method": "sandbox",
+    "supports_reversal": true
   }
 }
 ```

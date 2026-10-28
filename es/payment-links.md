@@ -95,8 +95,10 @@ Crea un nuevo enlace de pago asociado a su cuenta de Comercio.
 | `start_date` | fecha | No | Fecha opcional en la que el enlace se activa |
 | `expiration_date` | fecha | No | Fecha de vencimiento opcional (debe ser posterior a start_date) |
 | `approved_redirection_url` | cadena (URL) | No | URL opcional para redirigir después de un pago exitoso |
-| `failed_redirection_url` | cadena (URL) | No | URL opcional para redirigir después de un pago fallido |
+| `failed_redirection_url` | cadena (URL) | No | URL opcional para redirigir después de un pago fallido o cancelado |
 | `process_redirection_url` | cadena (URL) | No | URL opcional para redirigir durante el procesamiento del pago |
+
+La página de resultado del checkout envía al comprador a `approved_redirection_url` después de un pago exitoso, y a `failed_redirection_url` después de un pago fallido o cancelado. `GET /payment/{id}` no devuelve estas URLs.
 
 **Ejemplo de Solicitud:**
 
@@ -217,7 +219,7 @@ Obtiene una lista paginada de transacciones (pagos) de su cuenta de Comercio.
 
 | Parámetro | Tipo | Descripción |
 |-----------|------|-------------|
-| `link_payment_id` | entero | Filtrar por ID de enlace de pago |
+| `link_payment_id` | cadena | ID del enlace de pago. Es el UUID de `POST /payment`, no un entero. |
 | `page` | entero | Número de página para paginación (predeterminado: 1) |
 
 **Respuesta Exitosa (200 OK):**
@@ -230,7 +232,7 @@ La lista de transacciones está en el array de primer nivel `data`. La informaci
   "data": [
     {
       "id": 1,
-      "link_payment_id": 5,
+      "link_payment_id": "550e8400-e29b-41d4-a716-446655440000",
       "commerce_id": 1,
       "amount": 10000,
       "status": "paid",
@@ -239,7 +241,7 @@ La lista de transacciones está en el array de primer nivel `data`. La informaci
       "paymentable_id": 123,
       "created_at": "2025-02-03T12:00:00.000000Z",
       "link_payment": {
-        "id": 5,
+        "id": "550e8400-e29b-41d4-a716-446655440000",
         "title": "Example link"
       }
     }
@@ -272,7 +274,7 @@ Recupera información detallada de una transacción (pago) por ID de transacció
 
 #### Revertir una Transacción
 
-Inicia una reversión (reembolso) asíncrona para una transacción completada. Use el **ID de transacción** en la ruta—no el ID del enlace de pago.
+Inicia una reversión (reembolso) de una transacción completada. Use el **ID de transacción** en la ruta—no el ID del enlace de pago. El reembolso puede terminar de inmediato o quedar en curso.
 
 **Endpoint:** `POST https://arnipay.com.py/api/v1/transactions/{id}/reverse`
 
@@ -295,13 +297,19 @@ Inicia una reversión (reembolso) asíncrona para una transacción completada. U
 
 **Respuesta Exitosa (200 OK):**
 
+`data` es la transacción. `status` es `refunded` o `auto_refunded` cuando el reembolso terminó, y `pending_refund` mientras sigue en curso. En sandbox el reembolso termina de inmediato. Un reembolso terminado también envía `payment.refunded` (no `payment.completed`).
+
 ```json
 {
   "status": "success",
   "message": "Proceso de reversión iniciado",
   "data": {
-    "id": 1,
-    "status": "processing_refund"
+    "id": 28,
+    "link_payment_id": "550e8400-e29b-41d4-a716-446655440000",
+    "amount": 150000,
+    "status": "refunded",
+    "payment_method": "sandbox",
+    "supports_reversal": true
   }
 }
 ```
