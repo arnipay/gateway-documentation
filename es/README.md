@@ -69,7 +69,7 @@ Nuestro SDK de JavaScript está disponible a través de los siguientes canales:
 - **GitHub**: [github.com/arnipay/sdk-js](https://github.com/arnipay/sdk-js)
 - **npm**: Instalar vía npm:
   ```bash
-  npm install gw-sdk
+  npm install @arnipay/sdk
   ```
 
 ### SDK de PHP
