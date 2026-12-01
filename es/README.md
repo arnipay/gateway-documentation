@@ -6,17 +6,37 @@ Bienvenido a la documentación de la API para nuestro sistema de procesamiento d
 
 ## Documentación Disponible
 
-- [Documentación de la API de Enlaces de Pago](../payment-links.md) - Documentación completa de los endpoints de la API de Enlaces de Pago, autenticación, formatos de solicitud/respuesta y mejores prácticas.
-- [Ejemplos de Código de Enlaces de Pago](../payment-links-examples.md) - Ejemplos prácticos de código en múltiples lenguajes de programación para integrar con la API de Enlaces de Pago.
+- [Documentación de la API de Enlaces de Pago](payment-links.md) - Documentación completa de los endpoints de la API de Enlaces de Pago, autenticación, formatos de solicitud/respuesta y mejores prácticas.
+- [Ejemplos de Código de Enlaces de Pago](payment-links-examples.md) - Ejemplos prácticos de código en múltiples lenguajes de programación para integrar con la API de Enlaces de Pago.
 
 ## Autenticación
 
-Todos los endpoints de la API requieren autenticación utilizando sus credenciales de Comercio:
+Todos los endpoints de la API requieren autenticación basada en firma usando sus credenciales de Comercio:
 
 - `X-Client-ID`: Su ID de cliente de Comercio (formato UUID)
-- `X-Private-Key`: Su clave privada de Comercio
+- `X-Timestamp`: Marca de tiempo Unix actual como entero (segundos desde el 1 de enero de 1970 UTC)
+- `X-Signature`: Firma HMAC-SHA256 generada con su clave privada
 
-Puede encontrar estas credenciales en su página de configuración de Comercio, o regenerarlas si es necesario.
+Las solicitudes expiran 15 minutos después del `X-Timestamp`.
+
+Usamos un único formato de cadena canónica para las solicitudes de la API y para los webhooks:
+
+**Componentes canónicos:**
+1. Método HTTP en mayúsculas (ej. `GET`, `POST`)
+2. URI de la solicitud (solo ruta + query; sin esquema ni host)
+3. Marca de tiempo Unix (igual a `X-Timestamp`)
+4. Identificador estable (igual a `X-Client-ID`)
+5. SHA-256 del cuerpo crudo en base64: `base64(sha256(raw_body))`. Para solicitudes sin cuerpo use `base64(sha256(""))`
+
+Una los componentes con saltos de línea (`"\n"`) y calcule la firma:
+```
+canonica = join("\n", [METODO, URI, TIMESTAMP, CLIENT_ID, base64(sha256(CUERPO_CRUDO))])
+firma = HMAC-SHA256(canonica, CLAVE_PRIVADA)
+```
+
+Envíe los cuerpos JSON sin escapes adicionales usando `json_encode` con `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`, para que el cuerpo crudo coincida con lo que verifica el servidor.
+
+Puede encontrar su ID de cliente y su clave privada en la página de configuración de Comercio, o regenerarlos si es necesario.
 
 ## URL Base de la API
 
@@ -32,14 +52,14 @@ Use credenciales de sandbox contra el host de sandbox. Las rutas son las mismas 
 Nuestro sistema de pago puede enviar notificaciones en tiempo real a su servidor utilizando webhooks cuando ocurren eventos de pago. Configure su URL de webhook y la configuración en la página de configuración de Comercio para recibir estas notificaciones.
 
 Características clave de los webhooks:
-- Notificaciones de pago en tiempo real (completado, fallido, pendiente)
+- Notificaciones de pago en tiempo real: completado, pendiente, fallido, cancelado, expirado, reembolso, anulación y contracargo
 - Entrega segura con verificación de firma HMAC-SHA256
 - Mecanismo de reintento configurable
 - Cargas detalladas de eventos
 
 Para información detallada sobre webhooks y ejemplos de implementación, vea:
-- [Documentación de Configuración de Webhook](../payment-links.md#webhook-notifications)
-- [Ejemplos de Implementación de Webhook](../payment-links-examples.md#webhook-examples)
+- [Documentación de Configuración de Webhook](payment-links.md#notificaciones-webhook)
+- [Ejemplos de Implementación de Webhook](payment-links-examples.md#php-verificar-webhook)
 
 ## Límites de Tasa
 

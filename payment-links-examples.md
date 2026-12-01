@@ -76,3 +76,43 @@ if (!hash_equals($expected, $signature)) {
 http_response_code(200);
 echo 'OK';
 ```
+
+
+### PHP: Handle webhook events
+
+Run this after the signature check above. Always answer `200` once the webhook is verified, so the event is not retried.
+
+```php
+<?php
+$event = json_decode($rawBody, true);
+$type = $event['event'] ?? '';
+$paymentId = $event['data']['id'] ?? null; // same value as data.payment_id
+
+switch ($type) {
+  case 'payment.completed':
+    // Collected. Fulfil once; data.id is the idempotency key.
+    fulfilOrderOnce($paymentId);
+    break;
+
+  case 'payment.refunded':
+  case 'payment.refund_pending':
+    // Money is being or has been returned: reverse the order.
+    reverseOrder($paymentId);
+    break;
+
+  case 'payment.failed':
+  case 'payment.cancelled':
+  case 'payment.expired':
+    // Not paid, and final for this attempt. Keep the order open: the shopper
+    // may retry the same link, which creates a new payment with a new id.
+    break;
+
+  default:
+    // Unhandled or new event: log it and still answer 200.
+    error_log('Unhandled Arnipay webhook event: ' . $type);
+    break;
+}
+
+http_response_code(200);
+echo 'OK';
+```

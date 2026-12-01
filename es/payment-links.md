@@ -395,6 +395,8 @@ Nuestro sistema puede notificar a su aplicación sobre eventos de pago en tiempo
 
 ### Eventos de Webhook
 
+Solo se envía un webhook cuando el estado de un pago realmente cambia, y únicamente si su Comercio tiene configurada una URL de webhook. Los siguientes eventos disparan notificaciones webhook:
+
 | Evento | Descripción |
 |-------|-------------|
 | `payment.completed` | Un pago se completó. `data.status` es `paid`. |
@@ -408,7 +410,9 @@ Nuestro sistema puede notificar a su aplicación sobre eventos de pago en tiempo
 | `payment.void_pending` | Una anulación empezó y no terminó. `data.status` es `pending_void`. |
 | `payment.chargeback_pending` | Un contracargo está pendiente. `data.status` es `pending_chargeback`. |
 
-`payment.completed` es el único evento que significa que el pago está cobrado. Un reembolso es `payment.refunded` o `payment.refund_pending`.
+`payment.completed` es el único evento que significa que el pago está cobrado. Un reembolso es `payment.refunded` o `payment.refund_pending`, aunque una versión anterior del gateway enviaba esas actualizaciones como `payment.completed`.
+
+`payment.failed`, `payment.cancelled` y `payment.expired` significan que el pago **no fue cobrado**, y ese intento es definitivo. No entregue el pedido con estos eventos. El comprador puede reintentar el mismo enlace de pago, lo que crea un **pago nuevo** con un nuevo `id` y un nuevo webhook.
 
 ### Formato de Carga Útil del Webhook
 
@@ -417,19 +421,34 @@ Las notificaciones webhook se envían como solicitudes HTTP POST:
 ```json
 {
   "event": "payment.completed",
-  "timestamp": "2025-03-10T15:30:45Z",
   "data": {
+    "id": 12345,
+    "payment_id": 12345,
     "link_id": "550e8400-e29b-41d4-a716-446655440000",
-    "payment_id": "12345",
+    "amount": 150000,
     "status": "paid",
     "payment_method": "qr",
-    "amount": 150000,
-    "payment_details": {
-      "payment_date": "2025-03-10T15:30:40Z"
-    }
-  }
+    "payment_date": "2025-03-10T15:30:40.000000Z",
+    "reference": "ORDER-1001"
+  },
+  "timestamp": 1741620645,
+  "commerce_id": 456
 }
 ```
+
+| Campo | Tipo | Notas |
+|-------|------|-------|
+| `event` | cadena | Nombre del evento, ver [Eventos de Webhook](#eventos-de-webhook). |
+| `data.id` | entero | ID del pago. Mismo valor que `data.payment_id`. |
+| `data.payment_id` | entero | ID del pago. Mismo valor que `data.id`. |
+| `data.link_id` | cadena o nulo | ID del enlace de pago (UUID). `null` para pagos que no se hicieron a través de un enlace de pago. |
+| `data.amount` | entero | Monto en guaraníes. |
+| `data.status` | cadena | Estado del pago en el momento del evento (ver [Transacciones](#transacciones)). |
+| `data.payment_method` | cadena | Método usado, ej. `qr`, `tigo`, `personal`, `cash`, `wally`. |
+| `data.payment_date` | cadena o nulo | Fecha y hora del pago (ISO 8601, UTC). `null` si no está disponible. |
+| `data.reference` | cadena o nulo | Referencia del comercio. `null` si no se definió. |
+| `timestamp` | entero | Marca de tiempo Unix en segundos. |
+| `commerce_id` | entero | ID del Comercio dueño del pago. |
 
 ### Configuración de Webhook
 
@@ -437,7 +456,7 @@ Para recibir notificaciones webhook, configure su URL y ajustes en su configurac
 
 - **URL de Webhook**: El endpoint en su servidor que recibirá las notificaciones webhook.
 - **Secreto de Webhook**: Clave secreta para verificación.
-- **Máximo de Intentos**: Intentos de entrega en caso de fallo (predeterminado: 5).
+- **Máximo de Intentos**: Cantidad de veces que el sistema intentará entregar un webhook en caso de fallo (predeterminado: 5, máximo: 10).
 
 ### Seguridad de Webhook
 
@@ -458,16 +477,28 @@ Las solicitudes de webhook se firman usando las mismas reglas que la API. Verif�
 
 ### Mecanismo de Reintento de Webhook
 
-Si su servidor responde con un código no 2xx, se reintenta con retroceso exponencial:
-- 1 min, 5 min, 15 min, 30 min, 60 min
+La entrega se considera exitosa solo si su servidor responde con HTTP `200` o `201`. Cualquier otro código (incluido `204`) y cualquier timeout cuenta como entrega fallida y se reintenta con retroceso exponencial. Los reintentos se envían después de estos intervalos:
+
+- 1.er reintento: 1 minuto
+- 2.do reintento: 5 minutos
+- 3.er reintento: 15 minutos
+- 4.to reintento: 30 minutos
+- 5.to reintento: 1 hora
+- 6.to reintento: 2 horas
+- Después: cada 4 horas
+
+Los reintentos se detienen al alcanzar el Máximo de Intentos configurado (predeterminado: 5, máximo: 10).
+
+Un reintento siempre reenvía el evento **original** y su `data.status` original, aunque el pago haya cambiado desde entonces. Para leer el estado actual de un pago, llame a `GET /api/v1/transactions/{id}`.
 
 ### Mejores Prácticas para Webhooks
 
-1. Verificar firmas.
-2. Procesar de forma idempotente.
-3. Responder rápidamente.
-4. Usar HTTPS.
-5. Registrar errores pero responder con éxito si se recibió.
+1. **Verificar firmas**: Verifique siempre las firmas de los webhooks para asegurar su autenticidad.
+2. **Procesar de forma idempotente**: Los envíos pueden reintentarse, por lo que el mismo evento puede llegar más de una vez.
+3. **Manejar todos los eventos**: Entregue pedidos solo con `payment.completed`. Registre los eventos que no maneje y responda igualmente `200`, para que los eventos desconocidos o nuevos no se reintenten.
+4. **Responder rápidamente**: Responda en pocos segundos para evitar timeouts.
+5. **Usar HTTPS**: Use siempre HTTPS para su URL de webhook.
+6. **Implementar manejo de errores**: Registre los errores, pero responda `200` una vez recibido y verificado el webhook. Cualquier otro estado se reintenta.
 
 ## Uso en Producción
 

@@ -54,14 +54,14 @@ Our payment system can send real-time notifications to your server using webhook
 Webhook requests use the same canonical string and headers as API requests and include an additional `X-Webhook-ID` header.
 
 Key webhook features:
-- Real-time payment notifications (completed, failed, pending)
+- Real-time payment notifications: completed, pending, failed, cancelled, expired, refund, void and chargeback events
 - Secure delivery with HMAC-SHA256 signature verification using the canonical string
 - Configurable retry mechanism
 - Detailed event payloads
 
 For detailed information about webhooks and implementation examples, see:
 - [Webhook Configuration Documentation](payment-links.md#webhook-notifications)
-- [Webhook Implementation Examples](payment-links-examples.md#webhook-examples)
+- [Webhook Implementation Examples](payment-links-examples.md#php-verify-webhook)
 
 ## Rate Limiting
 
