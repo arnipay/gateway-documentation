@@ -76,3 +76,43 @@ if (!hash_equals($esperada, $firma)) {
 http_response_code(200);
 echo 'OK';
 ```
+
+
+### PHP: Manejar eventos de webhook
+
+Ejecute esto después de la verificación de firma anterior. Responda siempre `200` una vez verificado el webhook, para que el evento no se reintente.
+
+```php
+<?php
+$evento = json_decode($cuerpoCrudo, true);
+$tipo = $evento['event'] ?? '';
+$pagoId = $evento['data']['id'] ?? null; // mismo valor que data.payment_id
+
+switch ($tipo) {
+  case 'payment.completed':
+    // Cobrado. Entregue el pedido una sola vez; data.id es la clave de idempotencia.
+    entregarPedidoUnaVez($pagoId);
+    break;
+
+  case 'payment.refunded':
+  case 'payment.refund_pending':
+    // El dinero se está devolviendo o ya se devolvió: revierta el pedido.
+    revertirPedido($pagoId);
+    break;
+
+  case 'payment.failed':
+  case 'payment.cancelled':
+  case 'payment.expired':
+    // No pagado, y definitivo para este intento. Mantenga el pedido abierto:
+    // el comprador puede reintentar el mismo enlace, lo que crea un pago nuevo con otro id.
+    break;
+
+  default:
+    // Evento no manejado o nuevo: regístrelo y responda 200 igualmente.
+    error_log('Evento de webhook de Arnipay no manejado: ' . $tipo);
+    break;
+}
+
+http_response_code(200);
+echo 'OK';
+```

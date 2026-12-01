@@ -395,7 +395,7 @@ Our system can notify your application about payment events in real-time using w
 
 ### Webhook Events
 
-The following events trigger webhook notifications:
+A webhook is sent only when a payment's status actually changes, and only if your Commerce has a webhook URL configured. The following events trigger webhook notifications:
 
 | Event | Description |
 |-------|-------------|
@@ -412,6 +412,8 @@ The following events trigger webhook notifications:
 
 `payment.completed` is the only event that means the payment is collected. A refund is `payment.refunded` or `payment.refund_pending`, even though an older gateway build sent those updates as `payment.completed`.
 
+`payment.failed`, `payment.cancelled` and `payment.expired` mean the payment was **not paid**, and that attempt is final. Do not fulfil the order on these events. The shopper can retry the same payment link, which creates a **new payment** with a new `id` and a new webhook.
+
 ### Webhook Payload Format
 
 Webhook notifications are sent as HTTP POST requests to your configured webhook URL with a JSON payload:
@@ -419,19 +421,34 @@ Webhook notifications are sent as HTTP POST requests to your configured webhook 
 ```json
 {
   "event": "payment.completed",
-  "timestamp": "2025-03-10T15:30:45Z",
   "data": {
+    "id": 12345,
+    "payment_id": 12345,
     "link_id": "550e8400-e29b-41d4-a716-446655440000",
-    "payment_id": "12345",
+    "amount": 150000,
     "status": "paid",
     "payment_method": "qr",
-    "amount": 150000,
-    "payment_details": {
-      "payment_date": "2025-03-10T15:30:40Z"
-    }
-  }
+    "payment_date": "2025-03-10T15:30:40.000000Z",
+    "reference": "ORDER-1001"
+  },
+  "timestamp": 1741620645,
+  "commerce_id": 456
 }
 ```
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `event` | string | Event name, see [Webhook Events](#webhook-events). |
+| `data.id` | integer | Payment ID. Same value as `data.payment_id`. |
+| `data.payment_id` | integer | Payment ID. Same value as `data.id`. |
+| `data.link_id` | string or null | Payment link ID (UUID). `null` for payments not made through a payment link. |
+| `data.amount` | integer | Amount in guaraníes. |
+| `data.status` | string | Payment status at the time of the event (see [Transactions](#transactions)). |
+| `data.payment_method` | string | Method used, e.g. `qr`, `tigo`, `personal`, `cash`, `wally`. |
+| `data.payment_date` | string or null | Date and time of the payment (ISO 8601, UTC). `null` if not available. |
+| `data.reference` | string or null | Merchant reference. `null` if not set. |
+| `timestamp` | integer | Unix timestamp in seconds. |
+| `commerce_id` | integer | ID of the Commerce that owns the payment. |
 
 ### Webhook Configuration
 
@@ -461,21 +478,28 @@ Webhook requests are signed using the same canonical string rules as API request
 
 ### Webhook Retry Mechanism
 
-If your server responds with a non-2xx status code, we will retry sending the webhook notification using an exponential backoff strategy:
+Delivery succeeds only if your server responds with HTTP `200` or `201`. Any other status code (including `204`) and any timeout counts as a failed delivery and is retried with backoff. Retries are sent after these delays:
 
 - 1st retry: 1 minute
 - 2nd retry: 5 minutes
 - 3rd retry: 15 minutes
 - 4th retry: 30 minutes
-- 5th retry: 60 minutes
+- 5th retry: 1 hour
+- 6th retry: 2 hours
+- After that: every 4 hours
+
+Retries stop after the configured Webhook Max Attempts (default: 5, max: 10).
+
+A retry always resends the **original** event and its original `data.status`, even if the payment has changed since. To read the current state of a payment, call `GET /api/v1/transactions/{id}`.
 
 ### Webhook Best Practices
 
 1. **Verify Signatures**: Always verify webhook signatures to ensure authenticity.
-2. **Process Idempotently**: Design your webhook handler to be idempotent.
-3. **Respond Quickly**: Respond within a few seconds to avoid timeouts.
-4. **Use HTTPS**: Always use HTTPS for your webhook URL.
-5. **Implement Error Handling**: Log errors but respond with a successful status code if you've received the webhook.
+2. **Process Idempotently**: Design your webhook handler to be idempotent. Deliveries can be retried, so the same event may arrive more than once.
+3. **Handle every event**: Fulfil orders only on `payment.completed`. Log events you do not handle and still respond `200`, so unknown or new events are not retried.
+4. **Respond Quickly**: Respond within a few seconds to avoid timeouts.
+5. **Use HTTPS**: Always use HTTPS for your webhook URL.
+6. **Implement Error Handling**: Log errors, but respond `200` once you have received and verified the webhook. Any other status is retried.
 
 ## Using in Production
 
